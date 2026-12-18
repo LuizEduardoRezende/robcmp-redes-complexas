@@ -15,4 +15,13 @@ robcmp_figuras.zip
 ESPECIFICACAO_TRABALHO_REDES_COMPLEXAS.md
 mapeamento_fases.md
 SBC_Conferences_Template___updated_sbc_template_sty_v2017/
-artigo/
+
+# Arquivos temporários da compilação do artigo (LaTeX)
+artigo/*.aux
+artigo/*.bbl
+artigo/*.blg
+artigo/*.fdb_latexmk
+artigo/*.fls
+artigo/*.log
+artigo/*.out
+artigo/*.synctex.gz

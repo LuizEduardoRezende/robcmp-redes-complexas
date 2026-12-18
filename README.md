@@ -34,6 +34,7 @@ Trabalho da disciplina PPGCC0012 – Modelagem de Redes e Sistemas Complexos (PP
 | `grafos/` | Grafos das duas versões em GraphML, relatórios da extração e réplicas do modelo nulo (`modelo_nulo.csv`) |
 | `figuras/` | Figuras geradas pelo notebook (PNG e PDF) |
 | `requirements.txt` | Pacotes Python e as versões usadas |
+| `artigo/` | Artigo no modelo da SBC: fonte LaTeX (`artigo.tex`, `referencias.bib`), PDF compilado (`artigo.pdf`) e as figuras do artigo, geradas por `gerar_figuras.py` |
 
 Cada nó dos arquivos GraphML tem os atributos `label`, `assinatura`, `file`, `module`, `fase`, `comunidade`, `virtual` e `definida`; cada aresta tem `tipo` (`chamada`, `virtual` ou `ambos`), `n_chamadas` e `local`. Os arquivos podem ser abertos no NetworkX, no Gephi ou no Cytoscape.
 
@@ -57,6 +58,16 @@ Os parâmetros ficam na primeira célula de código:
 - `REFAZER_MODELO_NULO = True` refaz as 1.000 réplicas de cada modelo nulo (cerca de 25 minutos).
 
 Todas as etapas aleatórias (layouts, Louvain e modelo nulo) usam a semente fixa `SEMENTE = 42`.
+
+## Artigo
+
+O PDF está em [`artigo/artigo.pdf`](artigo/artigo.pdf). Para compilar a partir do fonte:
+
+```bash
+cd artigo && latexmk -pdf artigo.tex
+```
+
+As figuras do artigo (`artigo/figuras/`) têm o tamanho da coluna do modelo da SBC. Para gerá-las de novo, a partir da raiz do repositório: `.venv/bin/python artigo/gerar_figuras.py`, que executa o notebook e, no fim, o `artigo/figuras_artigo.py`.
 
 ## Versões analisadas
 

@@ -1,0 +1,281 @@
+\documentclass[12pt]{article}
+
+\usepackage{sbc-template}
+\usepackage{graphicx,url}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazil]{babel}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{placeins}
+
+\graphicspath{{figuras/}{../figuras/}}
+\sloppy
+
+
+\title{Estender sem reestruturar: uma análise de redes complexas\\
+  da integração nativa de TinyML no compilador Robcmp}
+
+\author{Luiz Eduardo Rezende Moraes\inst{1}}
+
+\address{Programa de Pós-Graduação em Ciência da Computação (PPGCC)\\
+  Universidade Federal de Jataí (UFJ) -- Jataí, GO -- Brasil
+  \email{luiz.moraes@discente.ufj.edu.br}
+}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+  This paper analyzes the Robcmp compiler, which implements the Robotics Language, as a complex network to verify whether the native integration of TinyML models preserved its structural organization. The source code of two versions, before and after the integration, was modeled as a directed call graph and characterized by its degree distribution, centrality, and communities, with significance assessed against a degree-preserving null model (1,000 replicas). The TinyML code proved cohesive and peripheral: it has 5.7 times more internal edges than chance would produce and receives only 14 edges from the compiler, against 154 in the opposite direction ($z \approx 26$). Centrality rankings (Spearman $\geq 0.98$) and modularity ($Q \approx 0.53$) were preserved, and the in-degree distribution is consistent with a power law up to $k \approx 30$. The integration extended the compiler without restructuring it.
+\end{abstract}
+
+\begin{resumo}
+  Este trabalho analisa o compilador Robcmp, da \emph{Robotics Language}, como rede complexa para verificar se a integração nativa de modelos TinyML preservou a sua organização estrutural. O código-fonte de duas versões, antes e depois da integração, foi modelado como um grafo de chamadas dirigido e caracterizado pela distribuição de graus, pela centralidade e pelas comunidades, com a significância avaliada por um modelo nulo que preserva os graus (1.000 réplicas). O código TinyML mostrou-se coeso e periférico: tem 5,7 vezes mais arestas internas do que o acaso produziria e recebe apenas 14 arestas do compilador, contra 154 no sentido oposto ($z \approx 26$). Os rankings de centralidade (Spearman $\geq 0{,}98$) e a modularidade ($Q \approx 0{,}53$) foram preservados, e o grau de entrada é compatível com uma lei de potência até $k \approx 30$. A integração estendeu o compilador sem reestruturá-lo.
+\end{resumo}
+
+% ===========================================================================
+\section{Introdução}
+% ===========================================================================
+
+Muitos sistemas reais, de redes metabólicas à Internet, são modelados como redes e compartilham propriedades que o acaso não explica, como distribuições de graus de cauda pesada, caminhos curtos e estrutura modular \cite{newman2018,barabasi2009,sayama2015}. O software também pode ser visto dessa forma. Myers mostrou que os grafos de colaboração entre classes e funções de vários sistemas são redes livres de escala e de mundo pequeno \cite{myers2003}; Valverde e Solé associaram esse padrão a princípios de projeto como o encapsulamento \cite{valverde2003}; e Šubelj e Bajec encontraram estrutura de comunidades significativa em redes de dependência entre classes \cite{subelj2011}. Nessa leitura, os princípios de baixo acoplamento e alta coesão da engenharia de software correspondem a poucas arestas entre módulos e muitas dentro deles, isto é, a uma rede modular.
+
+Este trabalho aplica essa perspectiva ao Robcmp, o compilador da \emph{Robotics Language} (RL), uma linguagem para robótica e sistemas embarcados. O compilador é escrito em C++ e usa o LLVM como \emph{backend} \cite{lattner2004,oliveira2025sblp,robcmp}. No trabalho de conclusão de curso do autor, a inferência de modelos TinyML \cite{warden2019} foi integrada à RL de forma externa, por um \emph{wrapper} sobre o TensorFlow Lite Micro \cite{david2021,moraes2025inferencia}. Na pesquisa de mestrado do autor, o \emph{frontend} do compilador foi estendido para declarar e executar esses modelos diretamente na sintaxe da linguagem. O código novo, cerca de 2.060 linhas, ficou concentrado em \texttt{src/tinyml/}, com poucas alterações no restante.
+
+Integrar uma funcionalidade nova num compilador existente pode espalhar acoplamento pelo código e deslocar o seu núcleo, e métricas locais, como linhas ou arquivos alterados, não mostram isso. A pergunta de pesquisa é: \textbf{a integração nativa do TinyML preservou a organização estrutural do compilador Robcmp?} Para respondê-la, o código-fonte de duas versões, antes e depois da integração, é tratado como um grafo de chamadas, com os seguintes objetivos específicos:
+\begin{enumerate}
+  \item caracterizar o Robcmp como rede complexa (hubs, distribuição de graus e comparação com o acaso);
+  \item localizar as partes centrais do compilador e verificar se o TinyML entrou isolado ou acoplado ao núcleo;
+  \item verificar se as fases do compilador aparecem como comunidades no grafo;
+  \item quantificar o que a integração mudou na estrutura, comparando as duas versões.
+\end{enumerate}
+
+A Seção~2 descreve a construção do grafo, as métricas e o modelo nulo; a Seção~3 apresenta e discute os resultados; e a Seção~4 conclui o trabalho.
+
+% ===========================================================================
+\section{Método}
+% ===========================================================================
+
+\subsection{Construção do grafo de chamadas}
+
+Foram comparadas duas versões do Robcmp, fixadas por \emph{hash} de commit: \textbf{antes} (\texttt{efad4af}, 14/09/2026), o commit imediatamente anterior ao primeiro commit da integração, e \textbf{depois} (\texttt{9683ba3}, 16/11/2026), o último commit do branch \texttt{mestrado/tflm-native} no momento da análise. As duas versões passam pelo mesmo procedimento, de modo que as diferenças entre os grafos refletem apenas a integração.
+
+Cada versão é modelada como um grafo dirigido $G = (V, E)$. Os nós são as funções e os métodos definidos em \texttt{src/}, e existe uma aresta $A \to B$ quando $A$ chama $B$. Chamadas a bibliotecas externas (LLVM, STL e TensorFlow Lite Micro) e chamadas recursivas ficam de fora. Os arquivos \texttt{.cpp} são analisados com a libclang, o \emph{frontend} do Clang exposto como biblioteca, que resolve tipos e sobrecargas e, portanto, identifica exatamente qual função cada chamada referencia.
+
+Um grafo extraído estaticamente liga a chamada \texttt{x->generate()} apenas ao método da classe base, \texttt{Node::generate}, embora em execução ela alcance as sobrescritas das subclasses. Para representar esse despacho dinâmico, acrescentou-se uma aresta do método base para cada sobrescrita (179 arestas na versão antes e 186 na depois). A extração foi validada antes das análises: nenhum arquivo teve erro fatal de \emph{parse}, o número de definições foi conferido com uma contagem independente por expressões regulares, e as arestas que ligam o compilador ao TinyML foram conferidas uma a uma no código.
+
+Por fim, cada função recebeu uma de oito \textbf{fases do compilador} (frontend, AST, tipos, semântica, geração de código, backend, utilitários e TinyML), por regras baseadas no diretório, no arquivo e no nome do método. As regras por nome são necessárias porque, no Robcmp, cada classe da AST implementa a própria geração de código: o arquivo \texttt{If.cpp} contém tanto o nó \texttt{If} quanto \texttt{If::generate}. As fases funcionam como a partição de referência, isto é, a divisão do código que a arquitetura pretende ter.
+
+\subsection{Métricas de rede}
+
+\textbf{Distribuição de graus.} O grau de entrada $k^{\text{in}}$ de uma função é o número de funções que a chamam; o grau de saída $k^{\text{out}}$, o número de funções que ela chama. A distribuição é analisada pela função de distribuição complementar acumulada (CCDF), $P(K \geq k)$, em escala log-log, na qual uma lei de potência aparece como uma reta \cite{newman2018}. A lei de potência $P(k) \propto k^{-\alpha}$, $k \geq k_{\min}$, foi ajustada por máxima verossimilhança, com $k_{\min}$ escolhido pela menor distância de Kolmogorov--Smirnov \cite{clauset2009}, usando o pacote \texttt{powerlaw} \cite{alstott2014}. O ajuste foi comparado com três alternativas pela razão de verossimilhança normalizada $R$ ($R > 0$ favorece a lei de potência; $p < 0{,}05$ indica diferença significativa): a exponencial, de cauda leve; a log-normal; e a lei de potência truncada, $P(k) \propto k^{-\alpha} e^{-\lambda k}$. Como uma rede finita não pode ter graus arbitrariamente grandes, a distribuição precisa cair em algum ponto \cite{boguna2004}. Por isso, o ajuste foi repetido com um grau máximo $x_{\max} \in \{20, 30\}$, para verificar se os dados seguem uma lei de potência até onde vão.
+
+\textbf{Centralidade.} No grafo dirigido, foram calculados o PageRank \cite{page1999}, em que uma função é importante quando é chamada por funções importantes,
+\begin{equation}
+  PR(i) = \frac{1 - d}{n} + d \sum_{j \to i} \frac{PR(j)}{k^{\text{out}}_j}, \qquad d = 0{,}85,
+\end{equation}
+e a intermediação \cite{freeman1977}, $C_B(i) = \sum_{s \neq i \neq t} \sigma_{st}(i)/\sigma_{st}$, em que $\sigma_{st}$ é o número de caminhos mínimos de $s$ a $t$ e $\sigma_{st}(i)$ o número deles que passa por $i$. O PageRank identifica o código em que o compilador se apoia; a intermediação, os pontos de acoplamento entre partes do código.
+
+\textbf{Comunidades e distâncias.} Na versão não dirigida do grafo, sem os nós isolados, a modularidade de uma partição em grupos $c$ é \cite{newman2004}
+\begin{equation}
+  Q = \sum_{c} \left[ \frac{L_c}{m} - \left( \frac{K_c}{2m} \right)^{2} \right],
+\end{equation}
+em que $m$ é o número de arestas, $L_c$ o número de arestas dentro do grupo $c$ e $K_c$ a soma dos graus dos seus nós. As comunidades foram detectadas pelo algoritmo de Louvain \cite{blondel2008}, mantendo a melhor de 100 execuções com sementes diferentes, e comparadas com as fases pela informação mútua normalizada (NMI) \cite{danon2005}. Também foram medidos o caminho médio na componente gigante e o coeficiente de agrupamento médio, que caracterizam o efeito de mundo pequeno \cite{watts1998}.
+
+\subsection{Modelo nulo e simulação de Monte Carlo}
+
+Um valor isolado de uma métrica não diz se ele é alto ou baixo. Para isso, ele precisa ser comparado com redes geradas por um modelo que reproduz só as características triviais da rede real e sorteia o restante, o \textbf{modelo nulo} \cite{newman2018,sayama2015}. O modelo principal preserva exatamente o grau de entrada e o de saída de cada função e sorteia quem chama quem, por trocas sucessivas de arestas \cite{maslov2002}. A hipótese nula é que a estrutura observada decorre apenas dos graus. O modelo secundário, de Erdős--Rényi $G(n, m)$ \cite{erdos1960}, preserva apenas o número de nós e de arestas; a diferença entre os dois modelos mostra o papel dos hubs.
+
+Foram geradas 1.000 réplicas de cada modelo para cada versão, numa simulação de Monte Carlo com semente fixa \cite{freitas2008}. No modelo de configuração, as réplicas vêm de 8 cadeias de trocas de arestas, com um aquecimento de $10|E|$ trocas e $2|E|$ trocas entre réplicas consecutivas. Para cada métrica, calcula-se o escore
+\begin{equation}
+  z = \frac{x_{\text{real}} - \bar{x}_{\text{nulo}}}{\sigma_{\text{nulo}}},
+\end{equation}
+em que $\bar{x}_{\text{nulo}}$ e $\sigma_{\text{nulo}}$ são a média e o desvio-padrão da métrica nas réplicas. O escore $z$ diz, portanto, \textbf{a quantos desvios-padrão o valor real está do que o acaso produziria}: $z = 0$ significa que o valor real é igual ao típico das redes aleatórias; $z > 0$, que ele está acima; e $z < 0$, que está abaixo. Por exemplo, $z = 39$ indica que o valor real fica 39 desvios-padrão acima da média das réplicas. Como quase todas as réplicas ficam a menos de 3 desvios-padrão da média, adotou-se $|z| > 3$ como indicação de que o acaso não explica o valor observado. As métricas testadas foram a modularidade (de Louvain e da divisão por fases), o caminho médio, o agrupamento e o número de arestas internas ao TinyML e entre ele e o restante do compilador.
+
+\subsection{Recursos computacionais}
+
+A análise foi feita em Python 3.12, com a libclang do LLVM~20, o NetworkX \cite{hagberg2008}, o \texttt{powerlaw} e o scikit-learn. Todo o processo (extração, análises e figuras) está num notebook reprodutível, disponível com os grafos em formato GraphML em \url{https://github.com/LuizEduardoRezende/robcmp-redes-complexas}, que pode ser executado no Google Colab.
+
+% ===========================================================================
+\section{Resultados e discussões}
+% ===========================================================================
+
+\FloatBarrier
+\subsection{As redes antes e depois da integração}
+
+A Tabela~\ref{tab:redes} resume os dois grafos. A integração acrescentou 90 funções, das quais 86 são do TinyML (11\% da versão depois), e 311 arestas. Fora do TinyML, o compilador ganhou apenas 4 funções e não perdeu nenhuma. As duas redes são esparsas (densidade 0,003): cada função se liga, em média, a 4 ou 5 outras. A componente gigante reúne 83--84\% das funções, e o restante são nós isolados, a maioria deles (75 de 120, na versão depois) métodos da classe base dos \emph{visitors}. O TinyML, portanto, entrou conectado ao corpo principal do compilador.
+
+\begin{table}[!htb]
+\centering
+\caption{Tamanho dos grafos de chamadas nas duas versões.}
+\label{tab:redes}
+\small
+\begin{tabular}{lrr}
+\toprule
+Métrica & Antes (\texttt{efad4af}) & Depois (\texttt{9683ba3}) \\
+\midrule
+Funções (nós)                         & 666    & 756 \\
+Funções TinyML                        & 0      & 86 \\
+Arestas (total)                       & 1.506  & 1.817 \\
+Arestas de despacho virtual           & 179    & 186 \\
+Grau médio (não dirigido)             & 4,4    & 4,7 \\
+Densidade                             & 0,0034 & 0,0032 \\
+Componente gigante (\% das funções)   & 83\%   & 84\% \\
+Maior grau de entrada                 & 48     & 52 \\
+Maior grau de saída                   & 49     & 53 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+A Figura~\ref{fig:grafo} mostra os dois grafos com as mesmas posições dos nós, de modo que a diferença visual é exatamente o que a integração acrescentou. A semântica forma um lobo próprio, enquanto AST, tipos e geração de código se misturam no centro. Na versão depois, os nós TinyML ficam perto da AST e da semântica, e o leitor de arquivos \texttt{.tflite} aparece como um apêndice ligado ao restante por poucas arestas.
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=\textwidth]{grafo_completo.pdf}
+\caption{Grafo de chamadas do Robcmp antes e depois da integração, com os nós coloridos pela fase do compilador e as mesmas posições nos dois painéis. O tamanho do nó é proporcional ao grau de entrada; as arestas entre o TinyML e o restante estão em vermelho.}
+\label{fig:grafo}
+\end{figure}
+
+\FloatBarrier
+\subsection{Distribuição de graus: cauda pesada e corte de tamanho finito}
+
+A distribuição de graus tem a cauda pesada típica das redes complexas: metade das funções é chamada por no máximo uma outra, mas os maiores hubs têm 48 (antes) e 52 (depois) chamadores, cerca de 20 vezes a média. Esses hubs são funções de infraestrutura: relato de erros (\texttt{yyerrorcpp}), base da AST (\texttt{Node::getDataType}) e posição no código-fonte (\texttt{SourceLocation::getLoc}), destacados em vermelho na Figura~\ref{fig:powerlaw}.
+
+A Tabela~\ref{tab:powerlaw} mostra os ajustes do grau de entrada. Com todos os graus, a lei de potência vence a exponencial com folga ($R \approx +5{,}4$; $p < 0{,}001$), o que descarta uma cauda leve, mas perde para a lei de potência truncada ($p \leq 0{,}003$). Quando o ajuste é limitado a $k \leq 30$, faixa que exclui só os 6 (antes) e 9 (depois) maiores hubs e contém mais de 98\% das funções chamadas, a truncada deixa de ser significativamente melhor, e o expoente fica em $\alpha \approx 1{,}93$ nas duas versões. A Figura~\ref{fig:powerlaw}, à direita, mostra o motivo: até $k = 30$ os pontos seguem a lei de potência, e o corte estimado pela truncada ($1/\lambda \approx 45$) coincide com o maior grau observado. A ``truncagem'', portanto, não está no meio da distribuição, mas onde os dados acabam, como se espera de um efeito de tamanho finito \cite{boguna2004}.
+
+\begin{table}[!htb]
+\centering
+\caption{Ajuste da cauda do grau de entrada com todos os graus e até $x_{\max} = 30$. $R > 0$ favorece a lei de potência; entre parênteses, o valor $p$.}
+\label{tab:powerlaw}
+\small
+\begin{tabular}{llcccc}
+\toprule
+Versão & Faixa & $\alpha$ & $\times$ exponencial & $\times$ log-normal & $\times$ truncada \\
+\midrule
+Antes  & todos os graus  & 2,00 & $+5{,}46$ ($<$0,001) & $-1{,}90$ (0,057) & $-2{,}58$ (0,003) \\
+       & $k \leq 30$     & 1,93 & $+4{,}95$ ($<$0,001) & $-0{,}09$ (0,928) & $-1{,}38$ (0,338) \\
+Depois & todos os graus  & 1,99 & $+5{,}44$ ($<$0,001) & $-2{,}06$ (0,040) & $-2{,}74$ (0,001) \\
+       & $k \leq 30$     & 1,93 & $+4{,}37$ ($<$0,001) & $-0{,}89$ (0,373) & $-1{,}02$ (0,069) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=\textwidth]{distribuicao_grau_entrada.pdf}
+\caption{Grau de entrada na versão depois (583 funções com pelo menos um chamador). À esquerda, o número de funções por número de chamadores; à direita, a porcentagem das funções com $k$ ou mais chamadores (CCDF), em escala log-log, com os ajustes. A faixa cinza ficou fora do ajuste da lei de potência, e a linha pontilhada verde marca o corte estimado pela lei de potência truncada.}
+\label{fig:powerlaw}
+\end{figure}
+
+Esse resultado é compatível com estudos anteriores, que encontraram distribuições de cauda pesada em outros sistemas de software \cite{myers2003,valverde2003}. Três ressalvas, porém, limitam a conclusão. Primeiro, o tamanho finito sozinho não explica um corte tão cedo: com $\alpha \approx 2$ e cerca de 500 a 600 funções chamadas, uma lei de potência pura permitiria hubs com centenas de chamadores, de modo que o corte em $\approx 50$ sugere também um limite da própria arquitetura. Segundo, a log-normal não pode ser descartada (Tabela~\ref{tab:powerlaw}), e por isso não se afirma que a rede seja livre de escala \cite{clauset2009}. Terceiro, o \emph{preferential attachment} \cite{barabasi1999} é um mecanismo plausível, já que a integração reforçou justamente os hubs existentes (\texttt{string\_format} ganhou 15 chamadores, \texttt{yyerrorcpp} 9), mas ele não foi testado. O grau de saída tem cauda mais leve e não se distingue claramente da exponencial: o número de funções que uma função chama é limitado pelo tamanho do seu código. Em todos os casos, o expoente não mudou com a integração.
+
+\FloatBarrier
+\subsection{Acoplamento e isolamento do TinyML}
+
+Apenas 14 arestas levam do compilador original ao TinyML, contra 154 no sentido contrário e 137 arestas internas ao TinyML. Os 14 ``ganchos'' estão todos na análise semântica (9 chamadas em \texttt{PropagateTypes} e \texttt{SymbolizeTree}) e no despacho virtual da classe \texttt{Node} (5 arestas). O modelo nulo mostra que esse isolamento não é efeito dos graus (Tabela~\ref{tab:nulo} e Figura~\ref{fig:isolamento}): o TinyML tem 5,7 vezes mais arestas internas do que o esperado (137 contra 24) e recebe 9 vezes menos arestas do restante do compilador (14 contra 127). Nos dois casos, $|z| = 26{,}4$: o valor real está a 26 desvios-padrão da média das redes aleatórias, acima nas arestas internas e abaixo nas de entrada, muito além do limiar de 3. As três contagens formam um único teste, pois, com os graus fixos, cada aresta interna a mais é uma a menos na fronteira.
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=\textwidth]{modelo_nulo_tinyml.pdf}
+\caption{Arestas internas ao TinyML e entre ele e o restante do compilador na versão depois: valor real (linha vermelha) e 1.000 réplicas de cada modelo nulo. No modelo de configuração, o valor real está a 26,4 desvios-padrão da média das réplicas nas três medidas ($|z| = 26{,}4$), e nenhuma réplica chega perto dele ($p < 0{,}001$).}
+\label{fig:isolamento}
+\end{figure}
+
+Na linguagem da engenharia de software, o TinyML tem alta coesão e baixo acoplamento, e o acoplamento é em sentido único: o TinyML depende da AST e do relato de erros do compilador, mas o compilador quase não depende dele. Esse é o padrão desejável para uma extensão. O modelo de Erdős--Rényi também ilustra a importância de escolher bem o modelo nulo: nele, as arestas que saem do TinyML ficam a apenas 2,4 desvios-padrão abaixo da média das réplicas ($z = -2{,}4$), porque o sorteio ignora que as funções TinyML chamam muitas outras.
+
+\FloatBarrier
+\subsection{A estrutura do compilador diante do acaso}
+
+O mesmo modelo nulo testa a estrutura do compilador como um todo (Tabela~\ref{tab:nulo}). A modularidade encontrada pelo Louvain ($Q = 0{,}52$) fica 39 desvios-padrão acima da média do modelo de configuração ($z = 38{,}8$). As réplicas também chegam a $Q \approx 0{,}39$, apenas por serem esparsas, o que mostra que, para esta rede, a referência adequada é o modelo nulo, e não um limiar fixo. A divisão por fases tem $Q = 0{,}29$, contra praticamente zero no acaso: as fases são uma estrutura real do grafo, ainda que não sejam o corte mais modular.
+
+\begin{table}[!htb]
+\centering
+\caption{Métricas reais da versão depois comparadas com 1.000 réplicas de cada modelo nulo (média $\pm$ desvio-padrão). A coluna $z$ indica a quantos desvios-padrão o valor real está da média do modelo de configuração (positivo: acima do acaso; negativo: abaixo); $|z| > 3$ indica que o acaso não explica o valor. A modularidade de Louvain usa aqui uma única execução do algoritmo, como nas réplicas; a melhor de 100 execuções é 0,530.}
+\label{tab:nulo}
+\small
+\begin{tabular}{lrrrr}
+\toprule
+Métrica & Real & Configuração & $z$ & Erdős–Rényi \\
+\midrule
+Modularidade de Louvain ($Q$)  & 0,521 & $0{,}385 \pm 0{,}003$  & 38,8 & $0{,}458 \pm 0{,}004$ \\
+Modularidade das fases ($Q$)   & 0,288 & $-0{,}018 \pm 0{,}008$ & 37,9 & $-0{,}001 \pm 0{,}009$ \\
+Caminho médio                  & 3,86  & $3{,}46 \pm 0{,}02$    & 18,7 & $4{,}39 \pm 0{,}02$ \\
+Agrupamento médio              & 0,061 & $0{,}053 \pm 0{,}005$  & 1,5  & $0{,}006 \pm 0{,}002$ \\
+\midrule
+Arestas internas ao TinyML     & 137   & $24{,}1 \pm 4{,}3$     & 26,4  & $23{,}3 \pm 4{,}8$ \\
+Arestas restante $\to$ TinyML  & 14    & $126{,}9 \pm 4{,}3$    & $-26{,}4$ & $184{,}2 \pm 12{,}9$ \\
+Arestas TinyML $\to$ restante  & 154   & $266{,}9 \pm 4{,}3$    & $-26{,}4$ & $183{,}4 \pm 12{,}4$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+As distâncias completam o quadro de mundo pequeno \cite{watts1998}. O caminho médio real (3,86) é maior que o do modelo de configuração (3,46), porque os módulos se ligam por poucas ``pontes'', mas menor que o do Erdős--Rényi (4,39), porque os hubs encurtam as distâncias. Já o agrupamento é explicado pelos graus: ele é dez vezes maior que no Erdős--Rényi, mas não se distingue do modelo de configuração: está só 1,5 desvio-padrão acima da média das réplicas ($z = 1{,}5$), abaixo do limiar de 3. Ou seja, os triângulos do grafo vêm dos hubs, e não de uma tendência própria de as funções formarem grupos fechados.
+
+\FloatBarrier
+\subsection{Comunidades e fases do compilador}
+
+O Louvain encontrou 11 comunidades na versão depois (Figura~\ref{fig:comunidades}), que correspondem só em parte às fases (NMI = 0,37). A semântica e a AST formam comunidades nítidas: C1 tem 81\% de funções da semântica, e C2, 91\% da AST. A geração de código, ao contrário, se divide entre várias comunidades, misturada com a AST e os tipos. Isso é coerente com o projeto do Robcmp, em que cada classe da AST implementa o próprio \texttt{generate()}: o código se organiza tanto por construção da linguagem (o nó \texttt{If} junto com \texttt{If::generate}) quanto por fase.
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=\textwidth]{grafo_fases_x_comunidades.pdf}
+\caption{Versão depois do grafo, colorida pelas fases do compilador (esquerda) e pelas comunidades de Louvain (direita), com as mesmas posições. Os rótulos marcam as comunidades com pelo menos 10 funções.}
+\label{fig:comunidades}
+\end{figure}
+
+O TinyML não formou um bloco único. Ele se dividiu em três partes, cada uma junto da fase correspondente do compilador: a análise dos usos do modelo, na comunidade C6 (50\% das funções TinyML), junto com o \texttt{PropagateTypes} que ela inspeciona; a geração de código, na comunidade C4 (23\%), dentro da comunidade de geração de código do compilador; e o leitor de arquivos \texttt{.tflite}, que forma sozinho a comunidade C9 (18\%). Ou seja, a integração seguiu a arquitetura existente em vez de criar uma estrutura paralela. Essa leitura se apoia nas comunidades grandes, que se repetem entre execuções: a estabilidade das partições é moderada (NMI 0,69 entre execuções), como é comum quando há várias divisões quase igualmente boas \cite{fortunato2007,fortunato2016}.
+
+\FloatBarrier
+\subsection{Centralidade: a posição do TinyML}
+
+O topo do PageRank é ocupado pela infraestrutura: os construtores de \texttt{SourceLocation} e \texttt{Node}, chamados sempre que um nó da AST é criado, e o mecanismo de visita da semântica (\texttt{Visitor::visit}, \texttt{Node::accept}). Os maiores valores de intermediação são de \texttt{Node::accept} e \texttt{Node::generate}, as duas ``portas'' do despacho dinâmico, por onde passa quase todo caminho entre a semântica, a geração de código e os nós da AST. Nenhuma função TinyML está entre as 20 mais centrais por PageRank, intermediação ou grau de entrada. Só 3 das 86 funções TinyML (3\%) estão no top 10\% do PageRank, quando o esperado para funções comuns seria cerca de 10\%; a mais bem colocada, \texttt{AiModel::getModel}, está em 35º lugar. O TinyML é, portanto, periférico: o compilador não se apoia nele. A exceção é o grau de saída, em que 20\% das funções TinyML estão no top 10\%, o que é coerente com o acoplamento em sentido único: o TinyML usa muito o compilador.
+
+\FloatBarrier
+\subsection{Antes e depois: o que a integração mudou}
+
+Nenhuma função ou aresta do compilador original foi removida. Das funções antigas, 78 ganharam chamadores, quase sempre porque o TinyML passou a usá-las, e 12 passaram a chamar mais funções, em sua maioria os ganchos da integração. A Tabela~\ref{tab:antesdepois} mostra que a forma da rede se manteve: os rankings de centralidade das funções comuns às duas versões têm correlação de Spearman entre 0,98 e 1,00, e 18 ou 19 dos 20 primeiros colocados se mantêm. A modularidade ficou igual (0,53), mas ainda mais distante do acaso: passou de 34 para 39 desvios-padrão acima da média das réplicas, porque o TinyML é um bloco coeso que reforça a estrutura modular. A divisão por fases também ficou mais modular e mais parecida com as comunidades. Em síntese, a integração mudou o tamanho da rede, mas não a sua forma, e as métricas que mudaram o fizeram no sentido de mais estrutura.
+
+\begin{table}[!htb]
+\centering
+\caption{Síntese das mudanças estruturais entre as versões. Os valores de $z$ indicam a quantos desvios-padrão a métrica está acima da média do modelo de configuração.}
+\label{tab:antesdepois}
+\small
+\begin{tabular}{lrr}
+\toprule
+Métrica & Antes & Depois \\
+\midrule
+$\alpha$ do grau de entrada (todos os graus)       & 2,00 & 1,99 \\
+Modularidade de Louvain, melhor partição           & 0,532 & 0,530 \\
+Valor $z$ da modularidade de Louvain               & 33,8 & 38,8 \\
+Modularidade das fases ($z$)                       & 0,255 (31,2) & 0,288 (37,9) \\
+NMI comunidades $\times$ fases                     & 0,31 & 0,37 \\
+Caminho médio ($z$)                                & 3,85 (17,8) & 3,86 (18,7) \\
+\midrule
+\multicolumn{3}{l}{\emph{Rankings de centralidade (funções comuns às duas versões)}} \\
+Spearman: PageRank / intermediação / entrada       & \multicolumn{2}{r}{0,988 / 0,993 / 0,98} \\
+top 20 em comum: PageRank / intermediação          & \multicolumn{2}{r}{19 / 18} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\FloatBarrier
+\subsection{Limitações}
+
+O grafo é estático: o despacho virtual foi aproximado pelas arestas base $\to$ sobrescrita, e chamadas por ponteiro de função e macros não são capturadas. Ainda assim, repetindo a análise de comunidades sem as arestas virtuais, os resultados praticamente não mudam ($Q = 0{,}529$ na versão depois). O parser gerado pelo bison, que constrói a AST, não entra no grafo; como a gramática não referencia o TinyML, os ganchos não são afetados. As fases foram atribuídas por regras, e algumas escolhas são discutíveis. Com cerca de 750 funções, os ajustes de cauda têm pouco poder estatístico, e o $x_{\max}$ é uma escolha do analista, mitigada pelo uso de dois valores. Por fim, trata-se de uma única base de código, e os resultados não se generalizam para outros compiladores sem comparação.
+
+\FloatBarrier
+% ===========================================================================
+\section{Conclusão}
+% ===========================================================================
+
+Este trabalho analisou o compilador Robcmp como rede complexa para verificar se a integração nativa do TinyML preservou a sua organização estrutural. A resposta é afirmativa: o TinyML entrou como uma extensão bem encapsulada. Ele é coeso por dentro, com 5,7 vezes mais arestas internas do que o acaso daria; liga-se ao compilador por apenas 14 pontos de entrada, concentrados na análise semântica e no despacho virtual da classe \texttt{Node}; distribuiu-se pelas fases da arquitetura existente; e não deslocou o núcleo do compilador, cujos rankings de centralidade e modularidade se mantiveram.
+
+Os quatro objetivos foram atendidos. O Robcmp tem as propriedades típicas das redes complexas: hubs de infraestrutura, grau de entrada compatível com uma lei de potência até $k \approx 30$, com corte de tamanho finito, e modularidade muito acima do acaso. O TinyML é periférico e tem acoplamento em sentido único. As comunidades correspondem em parte às fases, com a semântica e a AST bem definidas. E a integração mudou o tamanho da rede, mas não a sua forma. Do ponto de vista metodológico, o modelo nulo foi decisivo: ele transformou observações descritivas, como ``poucas arestas'', em afirmações testáveis, como ``muito menos arestas do que o acaso explicaria''.
+
+Como trabalhos futuros, propõe-se acompanhar a evolução do grafo ao longo dos cerca de 160 commits que alteram o código do compilador, testando a densificação e o \emph{preferential attachment}; incluir o \emph{parser} gerado pelo bison no grafo; e comparar a integração nativa com a integração externa anterior \cite{moraes2025inferencia} e com outros compiladores de linguagens de domínio específico.
+
+\bibliographystyle{sbc}
+\bibliography{referencias}
+
+\end{document}
