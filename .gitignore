@@ -1,0 +1,18 @@
+# Clone do Robcmp e fontes exportadas (o notebook recria quando precisa)
+robcmp/
+trabalho/
+
+# Ambiente local
+.venv/
+__pycache__/
+.ipynb_checkpoints/
+
+# Pacotes gerados pela última célula do notebook
+robcmp_grafos.zip
+robcmp_figuras.zip
+
+# Material de trabalho que não faz parte da análise
+ESPECIFICACAO_TRABALHO_REDES_COMPLEXAS.md
+mapeamento_fases.md
+SBC_Conferences_Template___updated_sbc_template_sty_v2017/
+artigo/
